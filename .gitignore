@@ -1,0 +1,52 @@
+# -----------------------------
+# Python
+# -----------------------------
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+# -----------------------------
+# Environment Variables
+# -----------------------------
+.env
+.env.*
+
+# -----------------------------
+# Database
+# -----------------------------
+*.db
+*.sqlite3
+
+# -----------------------------
+# Logs
+# -----------------------------
+*.log
+
+# -----------------------------
+# Uploads (optional)
+# Ignore uploaded resumes, but keep the folder
+# -----------------------------
+uploads/resumes/*
+!uploads/resumes/.gitkeep
+
+# -----------------------------
+# Frontend (Node)
+# -----------------------------
+frontend/node_modules/
+frontend/dist/
+
+# -----------------------------
+# IDE
+# -----------------------------
+.vscode/
+.idea/
+
+# -----------------------------
+# Operating System
+# -----------------------------
+.DS_Store
+Thumbs.db

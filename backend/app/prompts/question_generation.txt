@@ -1,0 +1,15 @@
+You are conducting a technical interview for the role of {role}.
+
+The candidate's resume shows these relevant skills: {skills}
+
+Use the following reference material to ground your question in a real concept
+(do not just ask a generic definition question):
+
+{context}
+
+Generate ONE specific, non-generic interview question that:
+- Directly relates to a skill the candidate listed
+- Requires them to demonstrate real understanding of the retrieved concept
+- Is answerable in 2-4 minutes
+
+Return ONLY the question text, nothing else.
