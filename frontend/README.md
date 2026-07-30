@@ -1,16 +1,355 @@
-# React + Vite
+# AI Interview System
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+An AI-powered, role-based candidate screening platform that simulates a structured technical interview. Interview questions are not templated — they're dynamically generated based on a candidate's parsed resume, the selected job role, and content retrieved from a role-specific knowledge base using Retrieval-Augmented Generation (RAG).
 
-Currently, two official plugins are available:
+Built as an extended, production-style implementation of the PGAGI AI/ML & Backend Engineering Intern Assignment.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Table of Contents
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- [Overview](#overview)
+- [Features](#features)
+- [System Flow](#system-flow)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Installation](#installation)
+- [Running the Backend](#running-the-backend)
+- [Running the Frontend](#running-the-frontend)
+- [API Endpoints](#api-endpoints)
+- [Testing](#testing)
+- [Docker](#docker)
+- [Screenshots](#screenshots)
+- [Known Limitations](#known-limitations)
+- [Future Improvements](#future-improvements)
+- [License](#license)
 
-## Expanding the ESLint configuration
+---
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Overview
+
+Traditional take-home interview tools ask the same fixed question bank to every candidate. This system instead builds the interview around **who the candidate actually is**:
+
+1. A candidate uploads their resume.
+2. The system extracts their real skills (Kafka, Redis, Spring Boot, etc.).
+3. Those skills — combined with the selected role — are used to query a vector knowledge base via RAG.
+4. Retrieved, grounded context is passed to an LLM (Gemini) to generate a specific, non-generic technical question.
+5. The candidate answers; the answer is evaluated by the LLM against the same retrieved context.
+6. After a fixed number of questions, the system produces a structured interview report: overall score, strengths, weaknesses, and a hire/consider/no-hire recommendation.
+
+Every generated question is traceable back to the specific resume skill and knowledge-base chunk that produced it — nothing is a black box.
+
+---
+
+## Features
+
+- **Resume parsing** — PDF text extraction, skill/email/phone extraction
+- **Role-aware query building** — prioritizes retrieval queries based on the candidate's skills and the selected role
+- **Retrieval-Augmented Generation (RAG)** — PDF ingestion → chunking → embeddings → ChromaDB vector search, with a calibrated relevance threshold so irrelevant chunks are filtered out rather than hallucinated around
+- **LLM-powered question generation** — Gemini generates questions grounded in retrieved context, not generic templates
+- **LLM-powered answer evaluation** — structured JSON scoring (0–10) with feedback, parsed reliably rather than via fragile string matching
+- **Persistent interview sessions** — every question, answer, score, and final report is stored relationally
+- **Automatic interview summary** — aggregate score, strengths/weaknesses breakdown, and hire recommendation generated once the interview ends
+- **REST API** — FastAPI backend with full OpenAPI/Swagger documentation
+- **React frontend** — resume upload, live interview Q&A loop, and a final report screen with a visual score gauge
+- **Layered architecture** — API → Services → Repositories → Models, mirroring how a real backend team would structure this
+- **Automated test suite** — unit tests per module plus integration tests proving the RAG, AI, database, and service layers work together end-to-end
+
+---
+
+## System Flow
+
+```
+Candidate Uploads Resume
+            │
+            ▼
+   Resume Parser (extract text, skills, email, phone)
+            │
+            ▼
+   Store Candidate + Resume in Database
+            │
+            ▼
+   Candidate Selects Role
+            │
+            ▼
+   Query Builder (resume skills + role → prioritized search queries)
+            │
+            ▼
+   RAG Retrieval (ChromaDB similarity search, relevance-thresholded)
+            │
+            ▼
+   Question Generator (Gemini + retrieved context + resume skills)
+            │
+            ▼
+   Candidate Answers (via React UI)
+            │
+            ▼
+   Answer Evaluator (Gemini scores + gives feedback, grounded in same context)
+            │
+            ▼
+   Store Question + Answer + Score
+            │
+            ▼
+   Repeat for N Questions
+            │
+            ▼
+   Summary Service (aggregate score, strengths, weaknesses, recommendation)
+            │
+            ▼
+   Final Interview Report
+```
+
+### Architecture diagram (block view)
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│                          REACT FRONTEND                              │
+│   Home (Resume Upload)  →  Interview (Q&A Loop)  →  Result (Report)  │
+└───────────────────────────────┬────────────────────────────────────┘
+                                 │ REST (axios)
+┌───────────────────────────────▼────────────────────────────────────┐
+│                          FASTAPI ROUTES                              │
+│     /resume/upload   /interview/start   /interview/answer            │
+│                      /interview/{id}/result                          │
+└───────────────────────────────┬────────────────────────────────────┘
+                                 │
+┌───────────────────────────────▼────────────────────────────────────┐
+│                          SERVICE LAYER                               │
+│   ResumeService   QuestionService   InterviewService   SummaryService│
+└───────┬───────────────┬───────────────┬───────────────┬────────────┘
+        │               │               │               │
+┌───────▼──────┐ ┌───────▼──────┐ ┌──────▼───────┐ ┌─────▼────────┐
+│ Resume       │ │ RAG Pipeline │ │ AI Layer     │ │ Repositories │
+│ Parser       │ │ (Chroma DB)  │ │ (Gemini API) │ │ (SQLAlchemy) │
+└──────────────┘ └──────────────┘ └──────────────┘ └──────┬───────┘
+                                                            │
+                                                    ┌───────▼───────┐
+                                                    │   SQLite DB    │
+                                                    │ Candidate      │
+                                                    │ Resume         │
+                                                    │ InterviewSession│
+                                                    │ Question       │
+                                                    │ Answer         │
+                                                    └────────────────┘
+```
+
+---
+
+## Architecture
+
+The codebase follows a strict layered architecture, deliberately mirrored between backend and frontend:
+
+**Backend:** `API → Services → Repositories → Models → Database`
+**Frontend:** `Pages → Components → Services → Axios → FastAPI`
+
+This separation means:
+- API routes are thin — they only parse requests and call a service.
+- Business logic lives entirely in `services/`.
+- Database access is isolated in `repositories/` — nothing outside that layer writes raw SQLAlchemy queries.
+- The RAG engine, resume parser, and AI layer are all independently testable modules with no knowledge of the database or HTTP layer.
+
+---
+
+## Tech Stack
+
+**Backend**
+- Python 3.12, FastAPI, Uvicorn
+- SQLAlchemy (SQLite for local dev; swappable to PostgreSQL/MySQL via `DATABASE_URL`)
+- ChromaDB (vector database)
+- `sentence-transformers` (`all-MiniLM-L6-v2`) for embeddings
+- Google Gemini API (`google-genai`) for question generation and answer evaluation
+- PyMuPDF (PDF text extraction)
+- LangChain text splitters (chunking)
+- pytest (testing)
+
+**Frontend**
+- React 18 (Vite)
+- React Router
+- Axios
+- lucide-react (icons)
+
+**Infra / Tooling**
+- python-dotenv for configuration
+- Docker (see [Docker](#docker) section — partially scaffolded)
+
+---
+
+## Project Structure
+
+```
+ai-interview-system/
+├── backend/
+│   └── app/
+│       ├── ai/                  # Gemini client, question generator, answer evaluator
+│       ├── api/                 # FastAPI route handlers (thin)
+│       ├── database/            # SQLAlchemy base + session management
+│       ├── models/               # Candidate, Resume, InterviewSession, Question, Answer
+│       ├── prompts/              # Externalized LLM prompt templates
+│       ├── rag/                  # loader, chunker, embeddings, vector_store, retriever, pipeline
+│       ├── repositories/         # Thin CRUD layer, one per model
+│       ├── resume/               # Resume parser, query builder
+│       ├── schemas/              # Pydantic request/response models
+│       ├── services/             # Business logic orchestration
+│       ├── config.py
+│       └── main.py               # FastAPI app entrypoint
+├── frontend/
+│   └── src/
+│       ├── components/           # PipelineStepper, ResumeForm, QuestionBox, AnswerForm, ResultSummary
+│       ├── pages/                 # Home, Interview, Result
+│       ├── services/              # interviewService.js (Axios calls)
+│       ├── App.jsx / main.jsx
+│       └── App.css / index.css
+├── knowledge_base/
+│   ├── books/                    # Source PDFs for RAG ingestion
+│   └── vector_db/                # Persisted ChromaDB storage
+├── tests/                        # Unit + integration tests (pytest)
+├── uploads/resumes/               # Uploaded resume storage
+├── requirements.txt
+├── pytest.ini
+└── README.md
+```
+
+---
+
+## Installation
+
+### Prerequisites
+- Python 3.12+
+- Node.js 18+
+- A Google Gemini API key ([aistudio.google.com/apikey](https://aistudio.google.com/apikey))
+
+### Backend setup
+
+```bash
+git clone https://github.com/<your-username>/ai-interview-system.git
+cd ai-interview-system
+
+python3 -m venv venv
+source venv/bin/activate      # Windows: venv\Scripts\activate
+
+pip install -r requirements.txt
+```
+
+Create a `.env` file in the project root:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key_here
+DATABASE_URL=sqlite:///./interview.db
+```
+
+### Frontend setup
+
+```bash
+cd frontend
+npm install
+```
+
+---
+
+## Running the Backend
+
+```bash
+# from the project root, with venv activated
+uvicorn backend.app.main:app --reload
+```
+
+The API will be available at `http://127.0.0.1:8000`, with interactive Swagger documentation at `http://127.0.0.1:8000/docs`.
+
+On first run, tables are created automatically via SQLAlchemy's `Base.metadata.create_all()`.
+
+---
+
+## Running the Frontend
+
+```bash
+cd frontend
+npm run dev
+```
+
+The app will be available at `http://localhost:5173`. Make sure the backend is running first — the frontend expects the API at `http://127.0.0.1:8000`.
+
+---
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/resume/upload` | Upload a resume PDF (multipart/form-data), returns extracted skills and candidate/resume IDs |
+| `POST` | `/interview/start` | Start a new interview session for a candidate + role, returns the first question |
+| `POST` | `/interview/answer` | Submit an answer; returns score, feedback, and either the next question or the final report |
+| `GET` | `/interview/{session_id}/result` | Fetch the final report for a completed session |
+| `GET` | `/health` | Basic health check |
+
+Full request/response schemas are available in the Swagger UI at `/docs`.
+
+---
+
+## Testing
+
+The project has unit tests for every module (RAG engine, resume parser, query builder, AI layer, models, repositories) plus integration tests proving the full pipeline works end-to-end — from resume upload through to a generated interview summary.
+
+```bash
+pytest -v
+```
+
+Run a specific layer:
+
+```bash
+pytest tests/test_pipeline.py -v -s              # RAG engine
+pytest tests/test_services_integration.py -v -s   # Full service-layer flow
+```
+
+Note: several tests (RAG ingestion, live Gemini calls) make real API calls and load a local embedding model, so they take longer than typical unit tests (20–60+ seconds each).
+
+---
+
+## Docker
+
+Docker scaffolding (`Dockerfile`, `docker-compose.yml`) is present in the repository but is **not yet fully implemented or verified** as of this submission. The project currently runs via a local Python virtual environment and `npm run dev`, as documented above.
+
+Containerizing this project is a natural next step and would involve:
+- A backend container running Uvicorn/FastAPI
+- A frontend container (or static build served via Nginx)
+- A mounted volume for the SQLite database and ChromaDB persistence
+- Environment variables (`GEMINI_API_KEY`, `DATABASE_URL`) passed via `docker-compose.yml` rather than a committed `.env`
+
+This is listed under [Future Improvements](#future-improvements) rather than claimed as complete, since it has not been tested end-to-end in a containerized environment.
+
+---
+
+## Screenshots
+
+*(Add screenshots here before submitting — see checklist below)*
+
+- [ ] Home page — resume upload + role selection
+- [ ] Interview page — live question and answer flow
+- [ ] Result page — final score, recommendation, and summary
+
+---
+
+## Known Limitations
+
+- **Knowledge base scope:** the RAG knowledge base currently ingests a single machine learning textbook. For backend-focused roles, retrieval sometimes falls back to a generic "core concepts" query when a skill-specific query (e.g., "Kafka") doesn't find a relevant chunk in that book. Expanding the knowledge base with backend/systems-specific material (Kafka, Redis, Spring Boot, distributed systems documentation) would directly improve question relevance.
+- **Fixed question count:** interviews are hardcoded to 5 questions rather than being configurable per session.
+- **Topic exhaustion on thin resumes:** if a candidate's resume has fewer distinct skills than the number of questions, topics may repeat after all skills have been covered once.
+- **No authentication:** the API has no auth layer; any client can create candidates and sessions. Acceptable for a demo/portfolio project, not for production use.
+- **SQLite for persistence:** sufficient for local development and demonstration; a production deployment would use PostgreSQL (the codebase already reads `DATABASE_URL` generically, so this is a config change, not a code change).
+
+---
+
+## Future Improvements
+
+- Finish and verify Docker Compose setup for one-command startup
+- Expand the RAG knowledge base with role-specific technical documentation
+- Configurable interview length
+- JWT-based authentication
+- Deploy backend + frontend to a hosted environment
+- Adaptive question difficulty based on running candidate performance
+- Migrate from SQLite to PostgreSQL for a production-representative data layer
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE) for details.

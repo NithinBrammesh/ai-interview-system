@@ -40,13 +40,13 @@ export default function Interview() {
               summary: result.summary,
             },
           });
-        }, 1100);
+        }, 5000);
       } else {
         setTimeout(() => {
           setQuestion(result.next_question);
           setQuestionNumber((n) => n + 1);
           setFeedback(null);
-        }, 1100);
+        }, 5000);
       }
     } catch (err) {
       setFeedback({ score: null, feedback: "Could not evaluate that answer. Please try again." });
